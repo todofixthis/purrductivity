@@ -43,3 +43,18 @@ jobs:
 
       - name: Test
         run: npm test
+
+  # The single required status check, as in todofixthis/cookiecutter-py (its
+  # ADR 018). It depends on every job here, so branch protection requires only
+  # `gate` and a job added later blocks merges once it joins `needs`. It runs
+  # even when a job fails, and fails on a skipped job, because GitHub counts a
+  # skipped required check as passing.
+  gate:
+    needs: [check]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail if any check did not succeed
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
