@@ -1,27 +1,35 @@
-# Logs
-logs
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
-
-node_modules
+# Build output and dependencies
 dist
 dist-ssr
-*.local
+node_modules
 
 # Claude Code local settings
 .claude/settings.local.json
 
 # Editor directories and files
+*.njsproj
+*.ntvs*
+*.sln
+*.suo
+*.sw?
+.DS_Store
+.idea
 .vscode/*
 !.vscode/extensions.json
-.idea
-.DS_Store
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
+
+# Local environment files
+*.local
+
+# Logs
+*.log
+lerna-debug.log*
+logs
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Terraform state is local to the maintainer's machine and backed up by hand
+.terraform.tfstate.lock.info
+.terraform/
+terraform.tfstate*
