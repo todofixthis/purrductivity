@@ -108,7 +108,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # On pull_request the action scans base.sha to head.sha itself.
+      # The action picks the range itself: base.sha to head.sha on pull_request,
+      # the pushed commits on push.
       # --results=verified: unverified results are pattern matches, and
       # unknown ones come from failed verification calls such as a network
       # error, so failing on either would fail PRs with nothing wrong in them.
