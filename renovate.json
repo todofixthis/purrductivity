@@ -1,5 +1,17 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Track .github/workflows/ci.yml's tool pins, each marked by a `# renovate:` comment on the line above it.",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/ci\\.yml$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: extractVersion=(?<extractVersion>\\S+))?\\s+\\w+: (?<currentValue>\\S+)"
+      ]
+    }
+  ],
   "extends": [
     "config:recommended",
     "security:minimumReleaseAgeNpm"
