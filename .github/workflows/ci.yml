@@ -15,6 +15,16 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Tool pins. Each `# renovate:` comment feeds renovate.json's regex manager
+# for this file; keep the comment directly above its variable.
+env:
+  # renovate: datasource=github-releases depName=rhysd/actionlint extractVersion=^v(?<version>.+)$
+  ACTIONLINT_VERSION: 1.7.12
+  # renovate: datasource=npm depName=renovate
+  RENOVATE_VERSION: 45.24.0
+  # renovate: datasource=docker depName=ghcr.io/trufflesecurity/trufflehog
+  TRUFFLEHOG_VERSION: 3.100.1
+
 jobs:
   check:
     name: Lint, build and test
@@ -45,6 +55,133 @@ jobs:
       - name: Test
         run: npm test
 
+  renovate:
+    name: Renovate config
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.0
+
+      # No file argument: given one, the validator checks it as global config
+      # rather than repo config. Without one it finds repo config by name, and
+      # finding none it warns and exits 0, so the step also requires its
+      # success line. npx resolves Renovate's dependencies afresh on every run,
+      # so the step holds them to releases at least 3 days old, the cooldown
+      # renovate.json gives the pin itself.
+      - name: Run renovate-config-validator
+        env:
+          NPM_CONFIG_MIN_RELEASE_AGE: "3"
+        run: |
+          set -o pipefail
+          # npm before 11.10.0 ignores min-release-age without a word.
+          node -e '
+            const version = process.argv[1];
+            const [major, minor] = version.split(".").map(Number);
+            if (major < 11 || (major === 11 && minor < 10)) {
+              console.error("❌ npm " + version + " ignores min-release-age; it needs 11.10.0 or newer");
+              process.exit(1);
+            }' "$(npm --version)"
+          log="$RUNNER_TEMP/renovate-config-validator.log"
+          npx --yes --package "renovate@${RENOVATE_VERSION}" -- renovate-config-validator --strict 2>&1 | tee "$log"
+          if ! grep -q "Config validated successfully" "$log"; then
+            echo "❌ renovate-config-validator validated no config file"
+            exit 1
+          fi
+          echo "✅ renovate.json passes"
+
+  secrets:
+    name: Secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The action picks the range itself: base.sha to head.sha on pull_request,
+      # the pushed commits on push.
+      # --results=verified: unverified results are pattern matches, and
+      # unknown ones come from failed verification calls such as a network
+      # error, so failing on either would fail PRs with nothing wrong in them.
+      - name: Run trufflehog
+        uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
+        with:
+          extra_args: --results=verified
+          version: ${{ env.TRUFFLEHOG_VERSION }}
+
+  workflows:
+    name: Workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install actionlint
+        run: |
+          base="https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}"
+          tarball="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -sSfL --retry 3 -o "$tarball" "$base/$tarball"
+          curl -sSfL --retry 3 -o checksums.txt "$base/actionlint_${ACTIONLINT_VERSION}_checksums.txt"
+          # The checksums file comes from the same release: this catches a
+          # corrupt download, not a compromised release.
+          awk -v f="$tarball" '$2 == f' checksums.txt | sha256sum -c -
+          tar -xzf "$tarball" actionlint
+          echo "✅ installed actionlint ${ACTIONLINT_VERSION}"
+
+      - name: Run actionlint
+        run: |
+          "$RUNNER_TEMP/actionlint"
+          echo "✅ workflows pass"
+
+      # A job missing from gate's needs never blocks a merge, since gate is the
+      # only required check.
+      - name: Check gate needs every other job
+        run: |
+          python3 -I - .github/workflows/ci.yml <<'PY'
+          import re, sys
+          # Plain regexes rather than a YAML library the runner's python3 may
+          # lack: read the two-space job keys under `jobs:` and gate's block.
+          jobs_text = open(sys.argv[1]).read().split("\njobs:\n", 1)[1]
+          blocks = dict(
+              (m.group(1).strip("'\""), m.group(2))
+              for m in re.finditer(r"^  (['\"]?[\w-]+['\"]?):[ \t]*(?:#.*)?\n((?:(?:    .*)?\n)*)", jobs_text, re.M)
+          )
+          if "gate" not in blocks:
+              print("❌ no gate job: it must stay, keyed gate, as the one required check")
+              sys.exit(1)
+          flow = re.search(r"^    needs:[ \t]*\[([^\]]*)\]", blocks["gate"], re.M)
+          block = re.search(r"^    needs:[ \t]*(?:#.*)?\n((?:    [ \t]*- .*\n)+)", blocks["gate"], re.M)
+          if flow:
+              needs = {n.strip().strip("'\"") for n in flow.group(1).split(",") if n.strip()}
+          elif block:
+              needs = {re.sub(r"\s+#.*", "", n).strip().strip("'\"") for n in re.findall(r"^\s+- (.*)$", block.group(1), re.M)}
+          else:
+              print("❌ gate has no needs list: write it as [a, b] or one '- a' item per line")
+              sys.exit(1)
+          if not re.search(r"^    if:[ \t]*\$?\{?\{?[ \t]*always\(\)", blocks["gate"], re.M):
+              print("❌ gate needs `if: always()`: without it a failed job skips gate, and a skipped required check passes")
+              sys.exit(1)
+          jobs = set(blocks) - {"gate"}
+          if jobs != needs:
+              print(f"❌ gate's needs {sorted(needs)} must equal the other jobs {sorted(jobs)}")
+              sys.exit(1)
+          print(f"✅ gate needs all {len(jobs)} jobs")
+          PY
+
   # The single required status check, as in todofixthis/cookiecutter-py (its
   # ADR 018). It depends on every job here, so branch protection requires only
   # `gate` and a job added later blocks merges once it joins `needs`. It runs
@@ -55,7 +192,7 @@ jobs:
   # The results are printed even on a pass, so a red run with a green gate
   # shows what needs reported.
   gate:
-    needs: [check]
+    needs: [check, renovate, secrets, workflows]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
