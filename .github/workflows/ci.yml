@@ -23,7 +23,7 @@ env:
   # renovate: datasource=npm depName=renovate
   RENOVATE_VERSION: 45.43.4
   # renovate: datasource=docker depName=ghcr.io/trufflesecurity/trufflehog
-  TRUFFLEHOG_VERSION: 3.100.2
+  TRUFFLEHOG_VERSION: 3.101.0
 
 jobs:
   check:
