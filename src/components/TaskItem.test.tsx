@@ -15,7 +15,7 @@ test('calls onDelete with the task id when the delete button is clicked', async 
   const user = userEvent.setup()
   render(<TaskItem onDelete={onDelete} task={task} />)
 
-  await user.click(screen.getByRole('button', { name: /abandon/i }))
+  await user.click(screen.getByRole('button', { name: /swat/i }))
 
   expect(onDelete).toHaveBeenCalledWith('1')
 })
