@@ -1,6 +1,6 @@
 # 🐱 Purrductivity
 
-A minimal cat-themed todo list app. Add tasks, abandon them when done — your purr-sonal task manager.
+A minimal cat-themed todo list app. Add tasks, swat them away when you're over them — your purr-sonal task manager.
 
 > **Demo note:** Marking tasks as complete is intentionally absent. This feature is implemented live as part of a coding agent demo.
 
